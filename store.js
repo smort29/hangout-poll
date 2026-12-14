@@ -25,12 +25,13 @@ async function connect() {
 
 const pollRef = (id) => firestore.doc(db, "polls", id);
 
-export async function createPoll({ title, description, dates, activities }) {
+export async function createPoll({ title, description, dates, activities, allowRevote }) {
   await connect();
   const ref = firestore.doc(firestore.collection(db, "polls"));
   await firestore.setDoc(ref, {
     title,
     ...(description ? { description } : {}),
+    allowRevote: Boolean(allowRevote),
     createdAt: Date.now(),
     dates,
     dateBy: dates.map(() => null),

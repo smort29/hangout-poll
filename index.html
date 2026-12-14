@@ -36,6 +36,17 @@
             <button type="button" class="link-btn" id="add-activity">+ Add another activity</button>
           </fieldset>
 
+          <fieldset>
+            <legend>Voting</legend>
+            <label class="check-option" for="allow-revote">
+              <input type="checkbox" id="allow-revote">
+              <span>
+                Allow more than one vote from the same device
+                <span class="hint-inline">Handy if friends share a phone or laptop. When this is off, someone who has voted sees their vote instead of a new form.</span>
+              </span>
+            </label>
+          </fieldset>
+
           <p id="create-error" class="error" hidden></p>
           <button type="submit" class="primary" id="create-submit">Create poll</button>
         </form>
@@ -63,8 +74,19 @@
         <p id="copy-status" class="success" role="status" hidden></p>
       </div>
 
-      <div class="card">
-        <h2>Vote</h2>
+      <div class="card" id="my-vote-card" hidden>
+        <h2 id="my-vote-heading" tabindex="-1">Your vote</h2>
+        <p id="my-vote-success" class="success" role="status" hidden></p>
+        <div id="my-vote-list" class="my-vote-list"></div>
+        <button type="button" class="secondary my-vote-again" id="vote-again" hidden>Vote as someone else</button>
+        <p id="one-vote-note" class="hint" hidden>This poll allows one vote per device.</p>
+      </div>
+
+      <div class="card" id="vote-card">
+        <div class="card-head">
+          <h2>Vote</h2>
+          <button type="button" class="link-btn" id="back-to-my-vote" hidden>Back to my vote</button>
+        </div>
         <form id="vote-form" novalidate>
           <label for="voter-name">Your name</label>
           <input id="voter-name" type="text" placeholder="e.g. Alex" maxlength="40">
@@ -99,6 +121,16 @@
           <p id="vote-success" class="success" hidden></p>
           <button type="submit" class="primary" id="vote-submit">Submit vote</button>
         </form>
+
+        <details class="claim-vote" id="claim-vote" hidden>
+          <summary>Already voted? Show my vote</summary>
+          <p class="hint">Voted before, or on another device? Pick your name to see your vote here. This only shows your vote. It doesn't change anything.</p>
+          <div class="input-row">
+            <label for="claim-name" class="visually-hidden">Your name</label>
+            <select id="claim-name"></select>
+            <button type="button" class="secondary" id="claim-show">Show</button>
+          </div>
+        </details>
       </div>
 
       <div class="card">

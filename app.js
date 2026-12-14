@@ -2,7 +2,7 @@
 // their own devices and everyone sees results update live.
 
 import { isConfigured, createPoll, watchPoll, submitVote, combineActivities } from "./store.js";
-import { UserError, sameText, withoutEmoji, scoreActivities, dateAvailability } from "./poll-logic.js";
+import { UserError, sameText, withoutEmoji, scoreActivities, dateAvailability, datesSeen } from "./poll-logic.js";
 
 // ---------- Helpers ----------
 
@@ -144,6 +144,59 @@ function rememberPoll(id, title) {
     // Not saving the list is fine: it's only a shortcut.
   }
 }
+
+// ---------- Votes made on this device (also a per-device convenience only) ----------
+// Saved as { pollId: [names that voted from this device] }. Clearing the browser's data
+// forgets it, but the votes themselves stay safe in the poll.
+
+const MY_VOTES_KEY = "hangoutMyVotes";
+
+function loadMyVotes() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(MY_VOTES_KEY));
+    return saved && typeof saved === "object" ? saved : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveMyVotes(all) {
+  try {
+    localStorage.setItem(MY_VOTES_KEY, JSON.stringify(all));
+  } catch {
+    // Not saving is fine: the vote form simply shows again next time.
+  }
+}
+
+function myNames(pollId) {
+  const names = loadMyVotes()[pollId];
+  return Array.isArray(names) ? names : [];
+}
+
+function rememberMyVote(pollId, name) {
+  const all = loadMyVotes();
+  const names = myNames(pollId).filter((n) => !sameText(n, name));
+  names.push(name);
+  all[pollId] = names;
+  saveMyVotes(all);
+}
+
+function forgetMyVote(pollId, name) {
+  const all = loadMyVotes();
+  const names = myNames(pollId).filter((n) => !sameText(n, name));
+  if (names.length) all[pollId] = names;
+  else delete all[pollId];
+  saveMyVotes(all);
+}
+
+// The votes in this poll that were made (or claimed) on this device, oldest first.
+function myVotesIn(poll) {
+  const names = myNames(poll.id);
+  return poll.votes.filter((vote) => names.some((n) => sameText(n, vote.name)));
+}
+
+// Polls made before this setting existed have no `allowRevote`, so they keep allowing it.
+const revoteAllowed = (poll) => poll.allowRevote !== false;
 
 // ---------- Routing ----------
 
@@ -457,6 +510,7 @@ function resetCreateForm() {
   starterIdeas = shuffled(EXAMPLE_IDEAS);
   starterIndex = 0;
   for (let i = 0; i < 2; i++) addInputRow($("activity-inputs"), "text", nextStarterExample());
+  $("allow-revote").checked = false;
   showMessage($("create-error"), "");
   $("create-submit").disabled = false;
 }
@@ -475,8 +529,11 @@ function renderHome() {
   const recent = loadRecent();
   const list = $("poll-list");
   list.innerHTML = "";
+  const voted = loadMyVotes();
   for (const poll of recent) {
-    list.append(el("li", {}, el("a", { href: `#poll-${poll.id}`, text: poll.title })));
+    const item = el("li", {}, el("a", { href: `#poll-${poll.id}`, text: poll.title }));
+    if (Array.isArray(voted[poll.id]) && voted[poll.id].length) item.append(el("span", { class: "tag", text: "voted" }));
+    list.append(item);
   }
   $("poll-list-card").hidden = recent.length === 0;
 }
@@ -504,7 +561,8 @@ $("create-form").addEventListener("submit", async (event) => {
   $("create-submit").disabled = true;
   $("create-submit").textContent = "Creating…";
   try {
-    const id = await createPoll({ title, description, dates: dates.sort(), activities });
+    const allowRevote = $("allow-revote").checked;
+    const id = await createPoll({ title, description, dates: dates.sort(), activities, allowRevote });
     rememberPoll(id, title);
     justCreatedId = id;
     location.hash = `poll-${id}`;
@@ -728,6 +786,116 @@ function resetVoteForm(poll) {
   for (const field of $("vote-form").querySelectorAll('[aria-invalid="true"]')) field.removeAttribute("aria-invalid");
 }
 
+// ---------- Poll: "Your vote" (votes made on this device) ----------
+
+let votingAgain = false; // this device already voted, and the person chose to fill in a new form
+let justVotedName = null; // keeps the card showing while a brand-new vote reaches the poll
+
+function myVoteDetails(poll, vote) {
+  const ranked = vote.ranking.filter((i) => poll.activities[i]);
+  const unranked = poll.activities.filter((_, i) => !vote.ranking.includes(i)).map((a) => a.name);
+  const seen = datesSeen(poll, vote);
+  const byDate = (a, b) => poll.dates[a].localeCompare(poll.dates[b]);
+  const indexes = poll.dates.map((_, i) => i);
+  const free = indexes.filter((i) => vote.dates.includes(i)).sort(byDate);
+  const busy = indexes.filter((i) => i < seen && !vote.dates.includes(i)).sort(byDate);
+  const later = indexes.filter((i) => i >= seen && !vote.dates.includes(i)).sort(byDate);
+  const dateText = (list) => list.map((i) => formatDate(poll.dates[i])).join(", ");
+
+  const item = el("div", { class: "my-vote" });
+  item.append(el("h3", { text: `You voted as ${vote.name}` }));
+
+  item.append(el("p", { class: "my-vote-label", text: "Your ranking, favorite first" }));
+  if (ranked.length) {
+    item.append(el("ol", { class: "my-vote-ranking" }, ...ranked.map((i) => el("li", { text: poll.activities[i].name }))));
+  } else {
+    item.append(el("p", { class: "muted", text: "You didn't rank anything." }));
+  }
+  if (unranked.length) {
+    item.append(el("p", { class: "muted small", text: `Added after you voted (not in your ranking): ${unranked.join(", ")}` }));
+  }
+
+  item.append(el("p", { class: "my-vote-label", text: "You're free" }));
+  item.append(el("p", { text: free.length ? dateText(free) : "None of the dates" }));
+  if (busy.length) item.append(el("p", { class: "muted small", text: `Can't make it: ${dateText(busy)}` }));
+  if (later.length) item.append(el("p", { class: "muted small", text: `Added after you voted: ${dateText(later)}` }));
+
+  const forget = el("button", { type: "button", class: "link-btn small", text: "Not your vote? Hide it on this device" });
+  forget.addEventListener("click", () => {
+    forgetMyVote(poll.id, vote.name);
+    showMessage($("my-vote-success"), "");
+    renderVoteArea(currentPoll);
+  });
+  item.append(forget);
+  return item;
+}
+
+// Shows "Your vote" if this device has voted, and the vote form when it hasn't (or the person
+// chose to vote again). Runs on every live update, so the card follows renamed or combined activities.
+function renderVoteArea(poll) {
+  const mine = myVotesIn(poll);
+  if (justVotedName && mine.some((v) => sameText(v.name, justVotedName))) justVotedName = null;
+  const hasMine = mine.length > 0 || justVotedName !== null;
+  const allowed = revoteAllowed(poll);
+  if (!hasMine) votingAgain = false;
+
+  $("my-vote-card").hidden = !hasMine;
+  $("my-vote-heading").textContent = mine.length > 1 ? "Votes from this device" : "Your vote";
+  const list = $("my-vote-list");
+  list.innerHTML = "";
+  for (const vote of mine) list.append(myVoteDetails(poll, vote));
+  if (!mine.length && justVotedName) list.append(el("p", { class: "muted", text: "Saving your vote…" }));
+
+  $("vote-card").hidden = hasMine && !votingAgain;
+  $("vote-again").hidden = !hasMine || !allowed || votingAgain;
+  $("one-vote-note").hidden = !hasMine || allowed;
+  $("back-to-my-vote").hidden = !(hasMine && votingAgain);
+
+  // "Already voted? Show my vote" lists the names not already shown in "Your vote".
+  const others = poll.votes.filter((vote) => !mine.includes(vote));
+  const select = $("claim-name");
+  const previous = select.value;
+  select.innerHTML = "";
+  select.append(el("option", { value: "", text: "Choose your name" }));
+  for (const vote of others) select.append(el("option", { value: vote.name, text: vote.name }));
+  select.value = others.some((v) => v.name === previous) ? previous : "";
+  $("claim-vote").hidden = others.length === 0;
+}
+
+$("vote-again").addEventListener("click", () => {
+  if (!currentPoll) return;
+  votingAgain = true;
+  showMessage($("my-vote-success"), "");
+  resetVoteForm(currentPoll);
+  renderVoteArea(currentPoll);
+  $("vote-card").scrollIntoView({ block: "start", behavior: "smooth" });
+  $("voter-name").focus({ preventScroll: true });
+});
+
+$("back-to-my-vote").addEventListener("click", () => {
+  if (!currentPoll) return;
+  votingAgain = false;
+  renderVoteArea(currentPoll);
+  $("my-vote-card").scrollIntoView({ block: "start", behavior: "smooth" });
+  $("my-vote-heading").focus({ preventScroll: true });
+});
+
+$("claim-show").addEventListener("click", () => {
+  const select = $("claim-name");
+  if (!currentPoll) return;
+  if (!select.value) {
+    select.focus();
+    return;
+  }
+  rememberMyVote(currentPoll.id, select.value);
+  votingAgain = false;
+  $("claim-vote").open = false;
+  showMessage($("my-vote-success"), "");
+  renderVoteArea(currentPoll);
+  $("my-vote-card").scrollIntoView({ block: "start", behavior: "smooth" });
+  $("my-vote-heading").focus({ preventScroll: true });
+});
+
 // First time a poll is shown: build everything.
 function renderPoll(poll) {
   $("poll-heading").textContent = poll.title;
@@ -736,9 +904,14 @@ function renderPoll(poll) {
   document.title = `${poll.title} · Hangout Poll`;
   renderShare(poll);
   resetVoteForm(poll);
+  votingAgain = false;
+  justVotedName = null;
+  $("claim-vote").open = false;
   showMessage($("vote-success"), "");
+  showMessage($("my-vote-success"), "");
   showMessage($("merge-success"), "");
   $("vote-submit").disabled = false;
+  renderVoteArea(poll);
   renderResults(poll);
   renderMerge(poll, true);
 }
@@ -747,6 +920,7 @@ function renderPoll(poll) {
 function refreshPoll(poll) {
   syncDraft(poll);
   syncDraftDates(poll);
+  renderVoteArea(poll);
   renderResults(poll);
   renderMerge(poll, false);
 }
@@ -761,9 +935,13 @@ $("vote-form").addEventListener("submit", async (event) => {
   if (!name) return fieldError($("voter-name"), errorBox, "Type your name so friends know whose vote this is.");
   if (!withoutEmoji(name)) return fieldError($("voter-name"), errorBox, "Type your name, not just an emoji.");
   const existing = currentPoll.votes.find((vote) => sameText(vote.name, name));
+  if (existing && myNames(currentPoll.id).some((n) => sameText(n, existing.name))) {
+    return fieldError($("voter-name"), errorBox,
+      `You've already voted as "${existing.name}" on this device. To vote for someone else, use their name.`);
+  }
   if (existing) {
     return fieldError($("voter-name"), errorBox,
-      `"${existing.name}" has already voted. If that's you, your vote is counted. If not, add a last initial, like "${existing.name} B".`);
+      `"${existing.name}" has already voted. If that's you, your vote is counted: use "Already voted? Show my vote" below to see it. If not, add a last initial, like "${existing.name} B".`);
   }
   if ($("suggestion").value.trim()) {
     return fieldError($("suggestion"), errorBox, "You typed an idea but didn't add it. Tap Add next to it, or clear the box.");
@@ -782,8 +960,13 @@ $("vote-form").addEventListener("submit", async (event) => {
       rankedNames: draftRanking.map((item) => item.name),
       freeDates: draftDates.filter((item) => item.checked).map((item) => item.date),
     });
+    rememberMyVote(currentPoll.id, name);
+    votingAgain = false;
+    justVotedName = name;
     resetVoteForm(currentPoll);
-    showMessage($("vote-success"), `Thanks, ${name}! Your vote is saved.`);
+    renderVoteArea(currentPoll);
+    showMessage($("my-vote-success"), `Thanks, ${name}! Your vote is saved.`);
+    $("my-vote-card").scrollIntoView({ block: "start", behavior: "smooth" });
   } catch (err) {
     showMessage($("vote-error"), errorMessage(err));
   } finally {

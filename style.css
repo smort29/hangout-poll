@@ -528,3 +528,38 @@ select[aria-invalid="true"] {
 #rankings-table td:last-child,
 #rankings-table th:last-child { text-align: left; white-space: pre; }
 a { color: var(--accent); }
+
+/* ---------- "Your vote" and the vote-again setting ---------- */
+
+.check-option {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  font-weight: 600;
+  cursor: pointer;
+}
+.check-option input { flex: none; width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--accent); }
+.hint-inline { display: block; margin-top: 2px; color: var(--muted); font-size: 0.875rem; font-weight: 400; }
+
+.card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.card-head h2 { margin-bottom: 12px; }
+.card-head .link-btn { margin-top: 0; }
+
+#my-vote-heading:focus { outline: none; }
+#my-vote-card .success { margin: 0 0 12px; font-weight: 600; }
+.my-vote + .my-vote { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
+.my-vote h3 { margin-top: 0; }
+.my-vote p { margin: 0 0 6px; }
+.my-vote .my-vote-label { margin-top: 12px; font-weight: 600; }
+.my-vote-ranking { margin: 0 0 6px; padding-left: 1.5em; }
+.my-vote-ranking li { padding: 2px 0; }
+.my-vote .link-btn { padding: 0; }
+.my-vote-again { margin-top: 16px; width: 100%; min-height: 44px; }
+#one-vote-note { margin: 16px 0 0; color: var(--muted); }
+
+.claim-vote { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--border); }
+.claim-vote summary { cursor: pointer; color: var(--accent); font-weight: 600; min-height: 32px; }
+.claim-vote[open] summary { margin-bottom: 8px; }
+.claim-vote .input-row select { flex: 1 1 160px; width: auto; }
+.claim-vote .secondary { min-height: 40px; }
+.poll-list .tag { margin-left: 8px; }
